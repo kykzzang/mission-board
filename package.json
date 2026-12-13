@@ -1,0 +1,9 @@
+{
+  "name": "mission-board",
+  "version": "1.0.0",
+  "description": "자녀와 부모를 위한 매일 미션 점수판",
+  "main": "server.js",
+  "scripts": { "start": "node --no-warnings server.js" },
+  "engines": { "node": ">=22.13" },
+  "license": "MIT"
+}

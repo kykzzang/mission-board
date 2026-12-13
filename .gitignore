@@ -1,0 +1,4 @@
+data/
+dist-demo/
+node_modules/
+*.log
