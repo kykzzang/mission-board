@@ -358,15 +358,19 @@ function renderToday(v) {
     </div>
     ${!canEdit() ? `<section class="card readonly"><b>보기만 할 수 있는 날이에요</b><span>${isParent() ? '미션과 점수는 일주일 전까지만 고칠 수 있어요.' : '미션 입력은 오늘과 어제만 할 수 있어요.'}</span>
       <button class="btn butter sm" id="gotoday">오늘로 가기</button></section>` :
+    isParent() ? `<section class="card bonus-card">
+      <div class="card-head"><h3>보너스 점수 주기</h3></div>
+      <p class="muted small">미션과 상관없는 칭찬이나 약속 점수예요. 미션 점수는 아래 미션을 눌러서 줘요.</p>
+      <button class="btn butter" id="bonus">${I.plus} 보너스 점수 주기</button>
+    </section>` :
     boards.length ? `<section class="card">
-      <div class="card-head"><h3>${isParent() ? `${esc(k.name)}의 미션 추가` : '오늘 한 일 적기'}</h3></div>
+      <div class="card-head"><h3>오늘 한 일 적기</h3></div>
       ${boards.length > 1 ? `<div class="seg" id="boards">${boards.map((b) => `<button data-id="${b.id}" aria-pressed="${b.id === S.boardId}">${esc(b.title)}</button>`).join('')}</div>` : ''}
-      <form class="add-row" id="addf"><input class="input" id="mtitle" maxlength="60" placeholder="${isParent() ? '예: 줄넘기 100번' : '예: 책 30분 읽기'}" aria-label="미션 내용" enterkeyhint="done">
+      <form class="add-row" id="addf"><input class="input" id="mtitle" maxlength="60" placeholder="예: 책 30분 읽기" aria-label="미션 내용" enterkeyhint="done">
       <button class="btn butter" id="addb" aria-label="추가">${I.plus}</button></form>
       <div id="recent"></div>
-    </section>` : `<section class="card empty"><p>${isParent() ? '열려 있는 미션 판이 없어요. 설정에서 미션 판을 만들어 주세요.' : '아직 미션 판이 없어요. 부모님께 만들어 달라고 해요.'}</p></section>`}
-    <section id="missions" style="display:grid;gap:12px"></section>
-    ${scorer() ? `<button class="btn ghost" id="bonus">${I.plus} 미션과 상관없이 점수 주기</button>` : ''}`;
+    </section>` : `<section class="card empty"><p>아직 미션 판이 없어요. 부모님께 만들어 달라고 해요.</p></section>`}
+    <section id="missions" style="display:grid;gap:12px"></section>`;
   $('#prev').onclick = () => goDay(shiftDay(S.day, -1));
   $('#next').onclick = () => { if (S.day < sToday()) goDay(shiftDay(S.day, 1)); };
   if ($('#gotoday')) $('#gotoday').onclick = () => goDay(sToday());
@@ -453,8 +457,8 @@ function refreshLive() {
     <div class="card-head"><span class="board-title">${esc(boardName[bid] || '미션 판')}</span>
     ${scorer() ? `<button class="btn ghost sm" data-all="${bid}">모두 선택</button>` : ''}</div>
     <div class="list" role="${isParent() ? 'group' : 'list'}">${groups[bid].map(row).join('')}</div></section>`).join('');
-  if (bonus.length) html += `<section class="card"><span class="board-title">미션 밖 점수</span><div class="chips">${bonus.map(chip).join('')}</div></section>`;
-  if (!d.missions.length && !bonus.length) html = `<div class="card empty">${I.sprout}<p>${dayRel(S.day) === '오늘' ? (isParent() ? '아직 오늘 미션이 없어요.' : '오늘 한 일을 위에 적어 봐요!') : '이날은 미션이 없어요.'}</p></div>`;
+  if (bonus.length) html += `<section class="card"><span class="board-title">보너스 점수</span><div class="chips">${bonus.map(chip).join('')}</div></section>`;
+  if (!d.missions.length && !bonus.length) html = `<div class="card empty">${I.sprout}<p>${dayRel(S.day) === '오늘' ? (isParent() ? '아직 오늘 미션이 없어요. 아이가 적으면 여기에 보여요.' : '오늘 한 일을 위에 적어 봐요!') : '이날은 미션이 없어요.'}</p></div>`;
   box.innerHTML = html;
   renderRecent();
   box.onclick = onMissionClick; box.onkeydown = (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.mission[role=button]')) { e.preventDefault(); onMissionClick(e); } };
@@ -518,7 +522,7 @@ async function afterScore() {
 
 function scoreSheet(missionIds) {
   const n = missionIds.length;
-  sheet(`<h2>${n ? (n === 1 ? '점수 주기' : `미션 ${n}개에 각각 점수 주기`) : `${esc(kid().name)}에게 점수 주기`}</h2>
+  sheet(`<h2>${n ? (n === 1 ? '점수 주기' : `미션 ${n}개에 각각 점수 주기`) : `${esc(kid().name)}에게 보너스 점수 주기`}</h2>
     <p class="muted small">${n ? '같은 미션에 여러 번 줄 수 있어요. 빼야 할 땐 −를 눌러요.' : '미션과 상관없는 칭찬이나 약속 점수예요.'}</p>
     <form id="sf" style="display:grid;gap:14px">
       <div class="stepper"><button type="button" data-d="-1" aria-label="1점 빼기">−</button>
@@ -675,7 +679,7 @@ function renderSettings(v) {
       <div>${me.children.length ? me.children.map((c) => `<div class="row-item">${avatar(c.avatar)}<div class="grow"><b>${esc(c.name)}</b><span>${fmt(c.total)}점 · ${c.hasPin ? 'PIN 있음' : 'PIN 없이 들어와요'}</span></div>
         <button class="btn ghost sm" data-edit="${c.id}">고치기</button></div>`).join('') : '<p class="muted">아직 아이가 없어요.</p>'}</div></section>
     ${k ? `<section class="card"><div class="card-head"><h2>${esc(k.name)}의 미션 판</h2><button class="btn butter sm" id="addb">${I.plus} 만들기</button></div>
-      <p class="muted small">미션 판마다 아이가 미션을 적어요. 쉬게 하면 아이 화면에서 숨겨져요.</p>
+      <p class="muted small">미션 판은 미션의 종류(분류)를 나누는 곳이에요. 예: 공부, 집안일, 운동. 아이는 판을 골라 미션을 적고, 점수는 판과 상관없이 총점 하나로 모여요. 쉬게 하면 아이 화면에서 숨겨져요.</p>
       <div>${k.boards.length ? k.boards.map((b) => `<div class="row-item"><div class="grow"><b>${esc(b.title)}</b><span>${b.active ? '사용 중' : '쉬는 중'}</span></div>
         <button class="btn ghost sm" data-board="${b.id}">고치기</button></div>`).join('') : '<p class="muted">미션 판이 없어요.</p>'}</div></section>` : ''}
     <section class="card"><h2>부모 설정</h2>
@@ -766,6 +770,7 @@ function childSheet(c) {
 function boardSheet(b) {
   sheet(`<h2>${b ? '미션 판 고치기' : `${esc(kid().name)}의 새 미션 판`}</h2>
     <form id="bf" style="display:grid;gap:14px">
+      <p class="muted small">미션의 종류(분류)를 나누는 곳이에요. 점수는 판과 상관없이 총점 하나로 모여요.</p>
       <div class="field"><label for="bt">이름</label><input class="input" id="bt" maxlength="30" value="${esc(b?.title || '')}" placeholder="예: 공부, 집안일, 운동"></div>
       <button class="btn butter" id="save">저장</button>
       ${b ? `<button type="button" class="btn ghost" id="act">${b.active ? '잠시 쉬게 하기' : '다시 사용하기'}</button>
