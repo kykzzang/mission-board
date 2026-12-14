@@ -17,12 +17,19 @@ const fail = (c, m) => { throw new E(c, m); };
 const str = (v, max = 60) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 const int = (v) => (Number.isInteger(Number(v)) ? Number(v) : NaN);
 const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
-const editableDays = (role) => Array.from({ length: (role === 'parent' ? 7 : 1) + 1 }, (_, i, a) => shift(localDay(), i - a.length + 1));
+const editableDays = (role) => { const back = role === 'parent' ? 7 : 1; return Array.from({ length: back + 1 }, (_, i) => shift(localDay(), i - back)); };
 const mustEdit = (day, auth) => { if (!editableDays(auth.role).includes(day)) fail(400, auth.role === 'parent' ? '부모는 일주일 전까지만 고칠 수 있어요. 그 전 날은 보기만 돼요' : '오늘과 어제만 입력할 수 있어요. 다른 날은 보기만 돼요'); };
 const AV = ['sun', 'star', 'moon', 'cloud', 'leaf', 'flower', 'heart', 'drop'];
 const sign = (p) => btoa(encodeURIComponent(JSON.stringify(p)));
 const verify = (t) => { try { return JSON.parse(decodeURIComponent(atob(t))); } catch { return null; } };
 
+const nickKey = (v) => String(v || '').normalize('NFC').replace(/[\s\u3000\u200b]+/g, '').toLowerCase();
+const findFamily = (input) => {
+  const key = nickKey(input); if (!key) return null;
+  const f = D.families.find((x) => x.nick_key === key); if (f) return f;
+  const code = key.toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) ? D.families.find((x) => x.code === code) || null : null;
+};
 const childOf = (a, cid) => {
   const c = D.children.find((x) => x.id === cid && x.family_id === a.fid);
   if (!c) fail(404, '아이를 찾을 수 없어요');
@@ -67,11 +74,11 @@ on('POST', '/api/family', ({ body }) => {
   return { code, token: sign({ fid: f.id, role: 'parent' }) };
 }, true);
 on('GET', '/api/family/:code', ({ params }) => {
-  const f = D.families.find((x) => x.code === params.code.toUpperCase()); if (!f) fail(404, '가족 코드를 찾을 수 없어요');
-  return { code: f.code, children: D.children.filter((c) => c.family_id === f.id).map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, hasPin: !!c.pin })) };
+  const f = findFamily(params.code); if (!f) fail(404, '그런 가족 이름이나 코드를 찾을 수 없어요');
+  return { code: f.code, nickname: f.nickname || null, children: D.children.filter((c) => c.family_id === f.id).map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, hasPin: !!c.pin })) };
 }, true);
 on('POST', '/api/login', ({ body }) => {
-  const f = D.families.find((x) => x.code === str(body.code, 6).toUpperCase()); if (!f) fail(404, '가족 코드를 찾을 수 없어요');
+  const f = findFamily(str(body.code, 40)); if (!f) fail(404, '그런 가족 이름이나 코드를 찾을 수 없어요');
   if (body.role === 'parent') { if (String(body.pin) !== f.pin) fail(401, 'PIN이 맞지 않아요'); return { token: sign({ fid: f.id, role: 'parent' }) }; }
   const c = D.children.find((x) => x.id === int(body.childId) && x.family_id === f.id); if (!c) fail(404, '아이를 찾을 수 없어요');
   if (c.pin && String(body.pin || '') !== c.pin) fail(401, 'PIN이 맞지 않아요');
@@ -81,7 +88,7 @@ on('GET', '/api/me', ({ auth }) => {
   const f = D.families.find((x) => x.id === auth.fid); if (!f) fail(401, '다시 로그인해 주세요');
   const kids = D.children.filter((c) => c.family_id === auth.fid && (auth.role === 'parent' || c.id === auth.cid));
   if (auth.role === 'child' && !kids.length) fail(401, '다시 로그인해 주세요');
-  return { role: auth.role, code: f.code, childId: auth.cid || null, editableDays: editableDays(auth.role), children: kids.map((c) => ({
+  return { role: auth.role, code: f.code, nickname: f.nickname || null, childId: auth.cid || null, editableDays: editableDays(auth.role), children: kids.map((c) => ({
     id: c.id, name: c.name, avatar: c.avatar, hasPin: !!c.pin, total: total(c.id),
     boards: D.boards.filter((b) => b.child_id === c.id).sort((a, b) => b.active - a.active || a.id - b.id).map((b) => ({ id: b.id, title: b.title, active: b.active })),
     goals: goalsOf(c.id) })) };
@@ -104,6 +111,16 @@ on('DELETE', '/api/children/:id', ({ auth, params }) => { parentOnly(auth); delC
 on('PATCH', '/api/family', ({ auth, body }) => {
   parentOnly(auth); if (!/^\d{4,6}$/.test(String(body.pin || ''))) fail(400, '부모 PIN은 숫자 4~6자리예요');
   D.families.find((f) => f.id === auth.fid).pin = String(body.pin); return { ok: true };
+});
+on('PUT', '/api/family/nickname', ({ auth, body }) => {
+  parentOnly(auth); const f = D.families.find((x) => x.id === auth.fid);
+  if (body.nickname === '' || body.nickname == null) { f.nickname = null; f.nick_key = null; return { nickname: null }; }
+  const name = String(body.nickname).normalize('NFC').replace(/\s+/g, ' ').trim(); const key = nickKey(name);
+  if (key.length < 2 || key.length > 20) fail(400, '가족 이름은 띄어쓰기 빼고 2~20자예요');
+  if (!/[가-힣]/.test(name)) fail(400, '가족 이름에 한글을 한 글자 이상 넣어 주세요');
+  if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]+$/.test(name)) fail(400, '가족 이름은 한글, 영문, 숫자, 띄어쓰기만 쓸 수 있어요');
+  if (D.families.some((x) => x.nick_key === key && x.id !== f.id)) fail(409, '이미 다른 가족이 쓰는 이름이에요. 조금 바꿔 주세요');
+  f.nickname = name; f.nick_key = key; return { nickname: name };
 });
 on('DELETE', '/api/family', ({ auth }) => {
   parentOnly(auth); D.children.filter((c) => c.family_id === auth.fid).forEach((c) => delChild(c.id));
@@ -218,7 +235,7 @@ window.addEventListener('DOMContentLoaded', () => {
   bar.className = 'demo-bar';
   bar.innerHTML = '<span>체험판 · 이 기기에만 저장돼요. 나가기를 누르면 부모와 아이를 바꿔 볼 수 있어요</span><button type="button">초기화</button>';
   bar.querySelector('button').onclick = () => {
-    try { ['mb.demo.db', 'mb.token', 'mb.code', 'mb.child'].forEach((k) => localStorage.removeItem(k)); } catch {}
+    try { ['mb.demo.db', 'mb.token', 'mb.code', 'mb.name', 'mb.child'].forEach((k) => localStorage.removeItem(k)); } catch {}
     D = blank(); location.reload();
   };
   document.body.prepend(bar);

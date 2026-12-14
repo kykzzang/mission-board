@@ -115,6 +115,7 @@ const HERO_ART = `<svg class="hero-art" viewBox="0 0 320 150" fill="none">
 function showWelcome() {
   stopPoll();
   const last = store.get('mb.code');
+  const lastLabel = store.get('mb.name') || last;
   $('#app').innerHTML = `<div class="welcome">
     <div class="hero">
       ${HERO_ART}
@@ -122,8 +123,8 @@ function showWelcome() {
       <p>아이가 오늘 한 일을 적으면, 엄마 아빠가 점수를 줘요. 점수를 모아 약속한 선물을 받아요.</p>
     </div>
     <div class="actions">
-      ${last ? `<button class="btn butter" id="again">${esc(last)} 가족으로 들어가기</button>` : ''}
-      <button class="btn ${last ? 'line' : 'butter'}" id="enter">가족 코드로 들어가기</button>
+      ${last ? `<button class="btn butter" id="again">${esc(lastLabel)} 가족으로 들어가기</button>` : ''}
+      <button class="btn ${last ? 'line' : 'butter'}" id="enter">가족 이름이나 코드로 들어가기</button>
       <button class="btn ${last ? 'ghost' : 'line'}" id="create">처음이에요 · 가족 만들기</button>
       <p class="muted small" style="text-align:center">이름·전화번호·이메일을 받지 않아요. 별명과 숫자 PIN만 써요.</p>
     </div></div>`;
@@ -172,10 +173,26 @@ function showCreate() {
         if (first !== second) { toast('PIN이 달라요. 다시 해 볼까요?'); fail(); return; }
         try {
           const r = await api('POST', '/api/family', { pin: first });
-          setToken(r.token); store.set('mb.code', r.code);
-          stepShell('가족이 생겼어요', '아이 휴대폰에서 이 가족 코드를 입력하면 들어올 수 있어요. 설정 탭에서 언제든 다시 볼 수 있어요.',
-            `<div class="code-big">${esc(r.code)}</div><button class="btn butter" id="go">아이 추가하러 가기</button>`, showWelcome);
-          $('#go').onclick = () => { S.tab = 'settings'; startApp(true); };
+          setToken(r.token); store.set('mb.code', r.code); store.set('mb.name', null);
+          stepShell('가족이 생겼어요', '이 코드로 들어올 수 있어요. 코드는 잊기 쉬우니 가족 이름도 정해 두세요. 이름만 넣어도 들어올 수 있어요.',
+            `<div class="code-big">${esc(r.code)}</div>
+            <form id="nf" style="display:grid;gap:10px">
+              <div class="field"><label for="nick">가족 이름 (한글 포함, 띄어쓰기는 상관없어요)</label>
+              <input class="input" id="nick" maxlength="30" autocomplete="off" placeholder="예: 행복한 콩이네"></div>
+              <button class="btn butter" id="go">이 이름으로 정하고 시작</button>
+              <button type="button" class="btn ghost" id="later">나중에 정할게요</button>
+            </form>`, showWelcome);
+          const start = () => { S.tab = 'settings'; startApp(true); };
+          $('#later').onclick = start;
+          $('#nf').onsubmit = (e) => {
+            e.preventDefault();
+            const nickname = $('#nick').value.trim();
+            if (!nickname) return start();
+            busy($('#go'), async () => {
+              const n = await api('PUT', '/api/family/nickname', { nickname });
+              store.set('mb.name', n.nickname); toast(`‘${n.nickname}’ 가족이 됐어요`); start();
+            });
+          };
         } catch (e) { toast(e.message); fail(); }
       },
     }),
@@ -183,21 +200,21 @@ function showCreate() {
 }
 
 function showEnterCode() {
-  stepShell('가족 코드', '부모님 화면의 설정 탭에 있는 6자리 코드를 입력해요.',
-    `<form id="f" style="display:grid;gap:16px"><input class="input code-input" id="code" maxlength="6" autocomplete="off" autocapitalize="characters" spellcheck="false" inputmode="text" aria-label="가족 코드" value="${esc(store.get('mb.code') || '')}">
+  stepShell('우리 가족 찾기', '부모님이 정한 가족 이름이나 6자리 코드를 넣어요. 띄어쓰기는 틀려도 괜찮아요.',
+    `<form id="f" style="display:grid;gap:16px"><input class="input find-input" id="code" maxlength="30" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="가족 이름 또는 코드" placeholder="예: 행복한 콩이네" value="${esc(store.get('mb.name') || store.get('mb.code') || '')}">
      <button class="btn butter" id="ok">다음</button></form>`, showWelcome);
   $('#f').onsubmit = (e) => {
     e.preventDefault();
-    const code = $('#code').value.trim().toUpperCase();
-    if (code.length !== 6) return toast('코드는 6자리예요');
-    busy($('#ok'), () => openFamily(code));
+    const q = $('#code').value.trim();
+    if (q.replace(/\s/g, '').length < 2) return toast('가족 이름이나 코드를 넣어 주세요');
+    busy($('#ok'), () => openFamily(q));
   };
 }
 
 async function openFamily(code) {
   const fam = await api('GET', '/api/family/' + encodeURIComponent(code));
-  store.set('mb.code', fam.code);
-  stepShell('누구예요?', `${esc(fam.code)} 가족`,
+  store.set('mb.code', fam.code); store.set('mb.name', fam.nickname);
+  stepShell('누구예요?', `${esc(fam.nickname || fam.code)} 가족`,
     `<div class="who">${fam.children.map((c) => `<button data-id="${c.id}">${avatar(c.avatar, 'lg')}<span>${esc(c.name)}</span></button>`).join('')}
       <button data-id="parent">${parentAvatar('lg')}<span>엄마 아빠</span></button></div>
       ${fam.children.length ? '' : '<p class="muted small">아직 등록된 아이가 없어요. 부모님이 먼저 들어가서 아이를 추가해 주세요.</p>'}`, showWelcome);
@@ -232,6 +249,7 @@ async function startApp(fresh) {
 }
 async function loadMe() {
   S.me = await api('GET', '/api/me');
+  store.set('mb.code', S.me.code); store.set('mb.name', S.me.nickname);
   const ids = S.me.children.map((c) => c.id);
   if (S.me.role === 'child') S.childId = S.me.childId;
   else if (!ids.includes(S.childId)) S.childId = Number(store.get('mb.child')) && ids.includes(Number(store.get('mb.child'))) ? Number(store.get('mb.child')) : ids[0] ?? null;
@@ -281,7 +299,7 @@ function renderShell() {
     <header class="topbar">
       ${isParent() ? parentAvatar('sm') : avatar(k?.avatar, 'sm')}
       <div class="grow"><h3>${isParent() ? '엄마 아빠' : esc(k?.name)}</h3></div>
-      <span class="code-chip">${esc(me.code)}</span>
+      <span class="code-chip">${esc(me.nickname || me.code)}</span>
       <button class="icon-btn" id="logout" aria-label="나가기">${I.out}</button>
     </header>
     ${isParent() && me.children.length > 1 ? `<nav class="kids" id="kids" aria-label="아이 선택">${me.children.map((c) =>
@@ -640,9 +658,11 @@ function goalSheet(g) {
 function renderSettings(v) {
   const me = S.me; const k = kid();
   v.innerHTML = `
-    <section class="card"><div class="card-head"><h2>가족 코드</h2><button class="btn ghost sm" id="copy">복사</button></div>
-      <div class="code-big">${esc(me.code)}</div>
-      <p class="muted small">아이 휴대폰에서 이 코드를 넣고 자기 이름을 고르면 들어와요.</p></section>
+    <section class="card"><div class="card-head"><h2>가족 이름</h2><button class="btn ${me.nickname ? 'ghost' : 'butter'} sm" id="nick">${me.nickname ? '바꾸기' : '정하기'}</button></div>
+      ${me.nickname ? `<div class="nick-big">${esc(me.nickname)}</div>` : '<p class="muted">아직 없어요. 정해 두면 코드를 몰라도 이름만으로 들어올 수 있어요.</p>'}
+      <div class="card-head"><span class="muted small">가족 코드 <b class="code-inline">${esc(me.code)}</b></span><button class="btn ghost sm" id="copy">코드 복사</button></div>
+      <p class="muted small">아이 휴대폰에서 가족 이름이나 코드를 넣고 자기 이름을 고르면 들어와요.</p>
+      ${me.nickname && me.children.some((c) => !c.hasPin) ? '<p class="small warn">가족 이름은 짐작하기 쉬워요. 아이 PIN을 정해 두면 더 안전해요.</p>' : ''}</section>
     <section class="card"><div class="card-head"><h2>아이</h2><button class="btn butter sm" id="addk">${I.plus} 추가</button></div>
       <div>${me.children.length ? me.children.map((c) => `<div class="row-item">${avatar(c.avatar)}<div class="grow"><b>${esc(c.name)}</b><span>${fmt(c.total)}점 · ${c.hasPin ? 'PIN 있음' : 'PIN 없이 들어와요'}</span></div>
         <button class="btn ghost sm" data-edit="${c.id}">고치기</button></div>`).join('') : '<p class="muted">아직 아이가 없어요.</p>'}</div></section>
@@ -656,6 +676,7 @@ function renderSettings(v) {
     <p class="muted small" style="text-align:center">이 서비스는 이름·연락처 같은 개인정보를 저장하지 않아요.</p>`;
   $('#copy').onclick = async () => { try { await navigator.clipboard.writeText(me.code); toast('복사했어요'); } catch { toast('코드를 길게 눌러 복사해 주세요'); } };
   $('#addk').onclick = () => childSheet();
+  $('#nick').onclick = () => nickSheet();
   v.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => childSheet(me.children.find((c) => c.id === Number(b.dataset.edit))));
   if ($('#addb')) $('#addb').onclick = () => boardSheet();
   v.querySelectorAll('[data-board]').forEach((b) => b.onclick = () => boardSheet(k.boards.find((x) => x.id === Number(b.dataset.board))));
@@ -670,8 +691,31 @@ function renderSettings(v) {
   };
   $('#wipe').onclick = async () => {
     if (!(await confirmSheet('정말 모두 지울까요?', '아이, 미션, 점수, 목표가 모두 사라지고 되돌릴 수 없어요.', '모두 지우기', true))) return;
-    busy(null, async () => { await api('DELETE', '/api/family'); store.set('mb.code', null); logout(); toast('모두 지웠어요'); });
+    busy(null, async () => { await api('DELETE', '/api/family'); store.set('mb.code', null); store.set('mb.name', null); logout(); toast('모두 지웠어요'); });
   };
+}
+
+function nickSheet() {
+  const cur = S.me.nickname;
+  sheet(`<h2>가족 이름 ${cur ? '바꾸기' : '정하기'}</h2>
+    <p class="muted small">한글을 한 글자 이상 넣어 주세요(띄어쓰기 빼고 2~20자). 들어올 때 띄어쓰기와 영문 대소문자는 무시하고 찾아요. 다른 가족과 겹치면 쓸 수 없어요.</p>
+    <form id="kf" style="display:grid;gap:14px">
+      <input class="input" id="kn" maxlength="30" autocomplete="off" value="${esc(cur || '')}" placeholder="예: 행복한 콩이네" aria-label="가족 이름">
+      <button class="btn butter" id="save">저장</button>
+      ${cur ? '<button type="button" class="btn danger" id="del">가족 이름 지우기 (코드로만 들어오기)</button>' : ''}
+    </form>`, (el, close) => {
+    const save = (nickname) => busy($('#save', el), async () => {
+      const r = await api('PUT', '/api/family/nickname', { nickname });
+      close(); await loadMe(); renderShell(); toast(r.nickname ? `‘${r.nickname}’(으)로 정했어요` : '가족 이름을 지웠어요');
+    });
+    $('#kf', el).onsubmit = (e) => {
+      e.preventDefault();
+      const v = $('#kn', el).value.trim();
+      if (!v) return toast('가족 이름을 적어 주세요');
+      save(v);
+    };
+    if ($('#del', el)) $('#del', el).onclick = () => save('');
+  });
 }
 
 function childSheet(c) {

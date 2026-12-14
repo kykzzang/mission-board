@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS goals (
   created_at TEXT DEFAULT (datetime('now')));
 `);
 
+// 가족 이름(닉네임) 칸 추가 — 기존 DB도 자동으로 바뀐다
+if (!db.prepare('PRAGMA table_info(families)').all().some((c) => c.name === 'nickname')) {
+  db.exec('ALTER TABLE families ADD COLUMN nickname TEXT; ALTER TABLE families ADD COLUMN nick_key TEXT;');
+}
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS families_nick_key ON families(nick_key) WHERE nick_key IS NOT NULL');
+
 // ---------- helpers ----------
 const hashPin = (pin, salt = crypto.randomBytes(8).toString('hex')) =>
   salt + ':' + crypto.scryptSync(String(pin), salt, 32).toString('hex');
@@ -80,6 +86,25 @@ const newCode = () => {
     if (!db.prepare('SELECT 1 FROM families WHERE code=?').get(c)) return c;
   }
 };
+// 가족 이름 비교 키: 띄어쓰기 전부 빼고, 영문은 소문자로 (한글 자모는 NFC로 맞춤)
+const nickKey = (v) => String(v || '').normalize('NFC').replace(/[\s\u3000\u200b]+/g, '').toLowerCase();
+const checkNick = (v) => {
+  const name = String(v || '').normalize('NFC').replace(/\s+/g, ' ').trim();
+  const key = nickKey(name);
+  if (key.length < 2 || key.length > 20) fail(400, '가족 이름은 띄어쓰기 빼고 2~20자예요');
+  if (!/[가-힣]/.test(name)) fail(400, '가족 이름에 한글을 한 글자 이상 넣어 주세요');
+  if (!/^[가-힣ㄱ-ㅎㅏ-ㅣa-zA-Z0-9 ]+$/.test(name)) fail(400, '가족 이름은 한글, 영문, 숫자, 띄어쓰기만 쓸 수 있어요');
+  return { name, key };
+};
+// 가족 이름 또는 6자리 코드로 가족 찾기
+const findFamily = (input) => {
+  const key = nickKey(input);
+  if (!key) return null;
+  const byName = db.prepare('SELECT * FROM families WHERE nick_key=?').get(key);
+  if (byName) return byName;
+  const code = key.toUpperCase();
+  return /^[A-Z0-9]{6}$/.test(code) ? db.prepare('SELECT * FROM families WHERE code=?').get(code) : null;
+};
 const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const pad2 = (n) => String(n).padStart(2, '0');
 const localDay = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
@@ -107,7 +132,7 @@ const attempts = new Map();
 const limit = (key) => {
   const now = Date.now();
   const list = (attempts.get(key) || []).filter((t) => now - t < 600000);
-  if (list.length >= 10) fail(429, '잠시 후 다시 시도해 주세요');
+  if (list.length >= 30) fail(429, '잠시 후 다시 시도해 주세요');
   list.push(now); attempts.set(key, list);
 };
 
@@ -154,21 +179,20 @@ on('POST', '/api/family', ({ body, ip }) => {
   return { code, token: sign({ fid: Number(r.lastInsertRowid), role: 'parent' }) };
 }, true);
 
-// 로그인 화면에서 아이 이름 목록 (가족 코드 필요)
+// 로그인 화면에서 아이 이름 목록 (가족 이름 또는 코드)
 on('GET', '/api/family/:code', ({ params, ip }) => {
   limit('look:' + ip);
-  const f = db.prepare('SELECT * FROM families WHERE code=?').get(params.code.toUpperCase());
-  if (!f) fail(404, '가족 코드를 찾을 수 없어요');
+  const f = findFamily(params.code);
+  if (!f) fail(404, '그런 가족 이름이나 코드를 찾을 수 없어요');
   const kids = db.prepare('SELECT id,name,avatar,pin FROM children WHERE family_id=? ORDER BY id').all(f.id)
     .map((c) => ({ id: c.id, name: c.name, avatar: c.avatar, hasPin: !!c.pin }));
-  return { code: f.code, children: kids };
+  return { code: f.code, nickname: f.nickname || null, children: kids };
 }, true);
 
 on('POST', '/api/login', ({ body, ip }) => {
-  const code = str(body.code, 6).toUpperCase();
-  limit('login:' + ip + ':' + code);
-  const f = db.prepare('SELECT * FROM families WHERE code=?').get(code);
-  if (!f) fail(404, '가족 코드를 찾을 수 없어요');
+  const f = findFamily(str(body.code, 40));
+  limit('login:' + ip + ':' + (f ? f.id : '-'));
+  if (!f) fail(404, '그런 가족 이름이나 코드를 찾을 수 없어요');
   if (body.role === 'parent') {
     if (!checkPin(body.pin, f.parent_pin)) fail(401, 'PIN이 맞지 않아요');
     return { token: sign({ fid: f.id, role: 'parent' }) };
@@ -181,13 +205,13 @@ on('POST', '/api/login', ({ body, ip }) => {
 
 // 내 화면에 필요한 전체 상태
 on('GET', '/api/me', ({ auth }) => {
-  const f = db.prepare('SELECT code FROM families WHERE id=?').get(auth.fid);
+  const f = db.prepare('SELECT code,nickname FROM families WHERE id=?').get(auth.fid);
   if (!f) fail(401, '다시 로그인해 주세요');
   const kids = db.prepare('SELECT * FROM children WHERE family_id=? ORDER BY id').all(auth.fid)
     .filter((c) => auth.role === 'parent' || c.id === auth.cid);
   if (auth.role === 'child' && !kids.length) fail(401, '다시 로그인해 주세요');
   return {
-    role: auth.role, code: f.code, childId: auth.cid || null, editableDays: editableDays(auth.role),
+    role: auth.role, code: f.code, nickname: f.nickname || null, childId: auth.cid || null, editableDays: editableDays(auth.role),
     children: kids.map((c) => ({
       ...childSummary(c),
       boards: db.prepare('SELECT id,title,active FROM boards WHERE child_id=? ORDER BY active DESC,id').all(c.id),
@@ -234,6 +258,19 @@ on('PATCH', '/api/family', ({ auth, body }) => {
   if (!/^\d{4,6}$/.test(pin)) fail(400, '부모 PIN은 숫자 4~6자리예요');
   db.prepare('UPDATE families SET parent_pin=? WHERE id=?').run(hashPin(pin), auth.fid);
   return { ok: true };
+});
+// 가족 이름 정하기/바꾸기/지우기 (부모만). 띄어쓰기·대소문자 무시하고 겹치면 안 된다
+on('PUT', '/api/family/nickname', ({ auth, body }) => {
+  parentOnly(auth);
+  if (body.nickname === '' || body.nickname == null) {
+    db.prepare('UPDATE families SET nickname=NULL,nick_key=NULL WHERE id=?').run(auth.fid);
+    return { nickname: null };
+  }
+  const { name, key } = checkNick(body.nickname);
+  const other = db.prepare('SELECT id FROM families WHERE nick_key=? AND id<>?').get(key, auth.fid);
+  if (other) fail(409, '이미 다른 가족이 쓰는 이름이에요. 조금 바꿔 주세요');
+  db.prepare('UPDATE families SET nickname=?,nick_key=? WHERE id=?').run(name, key, auth.fid);
+  return { nickname: name };
 });
 on('DELETE', '/api/family', ({ auth }) => {
   parentOnly(auth);
