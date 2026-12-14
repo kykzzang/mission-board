@@ -6,6 +6,7 @@
 #
 # 바꿀 수 있는 값 (환경변수): PORT(3000) APP_DIR(/opt/mission-board) DATA_DIR(/var/lib/mission-board)
 set -euo pipefail
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE=   # 없는 로캘로 인한 perl/apt 경고 방지
 
 PORT="${PORT:-3000}"
 APP_DIR="${APP_DIR:-/opt/mission-board}"

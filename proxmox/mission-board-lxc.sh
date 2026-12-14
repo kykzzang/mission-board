@@ -51,7 +51,10 @@ need_host() {
   for c in pct pveam pvesh pvesm; do command -v "$c" >/dev/null || die "'$c' 명령이 없어요. Proxmox VE 호스트에서 실행해 주세요"; done
 }
 ct_exists() { pct status "$1" >/dev/null 2>&1; }
-ct_ip() { pct exec "$1" -- hostname -I 2>/dev/null | awk '{print $1}'; }
+# 컨테이너 안에서 실행. 호스트의 LANG(en_US.UTF-8 등)이 넘어가면 템플릿에 없는 로캘이라
+# perl/apt가 locale 경고를 쏟아내므로, 어디에나 있는 C.UTF-8로 고정한다.
+cexec() { local id="$1"; shift; pct exec "$id" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE= "$@"; }
+ct_ip() { cexec "$1" hostname -I 2>/dev/null | awk '{print $1}'; }
 
 usage() { sed -n '2,15p' "${BASH_SOURCE[0]:-$0}" | sed 's/^# \{0,1\}//'; }
 
@@ -60,9 +63,9 @@ push_local_src() {
   local ctid="$1" dest="$2" tmp
   tmp="$(mktemp /tmp/${APP}-src.XXXXXX.tgz)"
   tar czf "$tmp" -C "$LOCAL_SRC" --exclude=./data --exclude=./dist-demo --exclude=./node_modules --exclude=./.git --exclude='*.log' .
-  run pct exec "$ctid" -- bash -c "rm -rf '$dest' && mkdir -p '$dest'"
+  run cexec "$ctid" bash -c "rm -rf '$dest' && mkdir -p '$dest'"
   run pct push "$ctid" "$tmp" "/root/${APP}-src.tgz"
-  run pct exec "$ctid" -- bash -c "tar xzf /root/${APP}-src.tgz -C '$dest' && rm -f /root/${APP}-src.tgz"
+  run cexec "$ctid" bash -c "tar xzf /root/${APP}-src.tgz -C '$dest' && rm -f /root/${APP}-src.tgz"
   rm -f "$tmp"
 }
 
@@ -147,19 +150,19 @@ cmd_create() {
   if [ -z "${DRY_RUN:-}" ]; then
     local i
     for i in $(seq 1 45); do
-      pct exec "$CTID" -- getent hosts deb.debian.org >/dev/null 2>&1 && break
+      cexec "$CTID" getent hosts deb.debian.org >/dev/null 2>&1 && break
       [ "$i" = 45 ] && die "컨테이너에서 인터넷에 연결되지 않아요 (브리지/IP/게이트웨이/DNS 확인)"
       sleep 2
     done
   fi
   ok "네트워크 연결됨"
-  run pct exec "$CTID" -- bash -c "ln -sf /usr/share/zoneinfo/$TZ_NAME /etc/localtime && echo '$TZ_NAME' > /etc/timezone"
+  run cexec "$CTID" bash -c "ln -sf /usr/share/zoneinfo/$TZ_NAME /etc/localtime && echo '$TZ_NAME' > /etc/timezone"
 
   # 4) 소스 넣기
   if [ -n "$REPO_URL" ]; then
     say "Git에서 소스 받기"
-    run pct exec "$CTID" -- env DEBIAN_FRONTEND=noninteractive bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates >/dev/null"
-    run pct exec "$CTID" -- env REPO_URL="$REPO_URL" BRANCH="$BRANCH" bash -c 'rm -rf /root/mission-board && git clone -q --depth 1 -b "$BRANCH" "$REPO_URL" /root/mission-board'
+    run cexec "$CTID" env DEBIAN_FRONTEND=noninteractive bash -c "apt-get update -qq && apt-get install -y -qq git ca-certificates >/dev/null"
+    run cexec "$CTID" env REPO_URL="$REPO_URL" BRANCH="$BRANCH" bash -c 'rm -rf /root/mission-board && git clone -q --depth 1 -b "$BRANCH" "$REPO_URL" /root/mission-board'
   else
     say "로컬 소스 넣기: $LOCAL_SRC"
     push_local_src "$CTID" /root/mission-board
@@ -167,7 +170,7 @@ cmd_create() {
 
   # 5) 설치
   say "설치 (install.sh)"
-  run pct exec "$CTID" -- env PORT="$PORT" REPO_URL="$REPO_URL" BRANCH="$BRANCH" TZ_NAME="$TZ_NAME" bash /root/mission-board/install.sh
+  run cexec "$CTID" env PORT="$PORT" REPO_URL="$REPO_URL" BRANCH="$BRANCH" TZ_NAME="$TZ_NAME" bash /root/mission-board/install.sh
 
   local ip; ip="$( [ -n "${DRY_RUN:-}" ] && echo '<IP>' || ct_ip "$CTID")"
   echo
@@ -191,19 +194,19 @@ cmd_update() {
   [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 update <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
-  pct exec "$ctid" -- test -f /etc/mission-board.env || die "컨테이너 $ctid 에 미션 점수판이 설치돼 있지 않아요"
+  cexec "$ctid" test -f /etc/mission-board.env || die "컨테이너 $ctid 에 미션 점수판이 설치돼 있지 않아요"
 
-  if pct exec "$ctid" -- test -d /opt/mission-board/.git; then
+  if cexec "$ctid" test -d /opt/mission-board/.git; then
     say "Git에서 최신 버전 받기"
-    run pct exec "$ctid" -- mission-board-update
+    run cexec "$ctid" mission-board-update
   elif [ -n "$LOCAL_SRC" ]; then
     say "로컬 소스로 업데이트: $LOCAL_SRC"
     push_local_src "$ctid" /root/mission-board-new
-    run pct exec "$ctid" -- bash /root/mission-board-new/update.sh
+    run cexec "$ctid" bash /root/mission-board-new/update.sh
   else
     die "이 컨테이너는 Git으로 설치되지 않았어요. 소스 폴더의 proxmox/ 에서 이 스크립트를 실행해 주세요"
   fi
-  ok "업데이트 끝 — http://$(ct_ip "$ctid"):$(pct exec "$ctid" -- bash -c '. /etc/mission-board.env; echo $PORT')"
+  ok "업데이트 끝 — http://$(ct_ip "$ctid"):$(cexec "$ctid" bash -c '. /etc/mission-board.env; echo $PORT')"
 }
 
 # ---------------------------------------------------------------- 상태
@@ -213,7 +216,7 @@ cmd_status() {
   [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 status <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   pct status "$ctid"
-  pct exec "$ctid" -- bash -c '
+  cexec "$ctid" bash -c '
     . /etc/mission-board.env 2>/dev/null || { echo "미션 점수판이 설치돼 있지 않아요"; exit 1; }
     echo "서비스: $(systemctl is-active mission-board)"
     echo "주소:   http://$(hostname -I | awk "{print \$1}"):$PORT"

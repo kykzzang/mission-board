@@ -15,6 +15,7 @@ if [ -z "${MB_UPDATE_SELF:-}" ]; then
   MB_UPDATE_SELF="$(readlink -f "$0")" exec bash "$tmp" "$@"
 fi
 trap 'rm -f "$0"' EXIT
+export LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE=   # 없는 로캘로 인한 perl/apt 경고 방지
 
 SERVICE=mission-board
 ENV_FILE=/etc/mission-board.env
