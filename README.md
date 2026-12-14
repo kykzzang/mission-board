@@ -22,7 +22,47 @@ PORT=8080 npm start  # 포트 바꾸기
 
 ## Proxmox LXC에 설치
 
-### 1. 컨테이너 만들기 (Proxmox 호스트 셸)
+### 가장 쉬운 방법: 도우미 스크립트 (Proxmox 호스트 셸에서)
+
+`proxmox/mission-board-lxc.sh`가 Debian 12 템플릿 받기 → LXC 만들기 → 소스 넣기 → 설치까지 한 번에 합니다.
+질문(ID, 메모리, 디스크, IP, 포트, 소스 주소)에 Enter만 눌러도 기본값으로 진행됩니다.
+
+```bash
+# 방법 A) 이 소스 폴더를 호스트에 두고 실행 — 폴더 그대로 LXC에 넣음
+bash mission-board/proxmox/mission-board-lxc.sh
+
+# 방법 B) Git 저장소(예: Gitea 미러)에서 받아 설치 — 이후 업데이트도 Git으로
+REPO_URL=https://<gitea주소>/<계정>/mission-board.git bash mission-board-lxc.sh
+
+# 질문 없이 (원하는 값만 지정)
+YES=1 CTID=120 NET=192.168.0.50/24 GW=192.168.0.1 REPO_URL=... bash mission-board-lxc.sh
+
+# 실제로 만들지 않고 실행될 명령만 보기
+DRY_RUN=1 bash mission-board-lxc.sh
+```
+
+설치 후 관리:
+
+```bash
+bash mission-board-lxc.sh update 120   # 업데이트 (Git 설치면 git, 아니면 이 폴더의 소스로)
+bash mission-board-lxc.sh status 120   # 서비스 상태, 주소, 버전, DB·백업 크기
+```
+
+| 환경변수 | 기본값 | 설명 |
+|---|---|---|
+| `CTID` | 다음 빈 번호 | 컨테이너 ID |
+| `CT_HOSTNAME` | mission-board | 호스트 이름 |
+| `CORES` / `RAM` / `SWAP` / `DISK` | 1 / 512 / 512 / 4 | CPU, 메모리(MB), 스왑(MB), 디스크(GB) |
+| `STORAGE` / `TEMPLATE_STORAGE` | local-lvm / local | 디스크 저장소, 템플릿 저장소 |
+| `BRIDGE` / `NET` / `GW` / `VLAN` | vmbr0 / dhcp / - / - | 네트워크 (`NET`는 `dhcp` 또는 `192.168.0.50/24`) |
+| `PORT` / `TZ_NAME` | 3000 / Asia/Seoul | 서비스 포트, 시간대 |
+| `REPO_URL` / `BRANCH` | - / main | Git 소스 (비공개면 `https://계정:토큰@...`) |
+
+컨테이너는 비특권(unprivileged), `nesting=1`, 부팅 시 자동 시작으로 만들어집니다.
+
+### 직접 하는 방법
+
+#### 1. 컨테이너 만들기 (Proxmox 호스트 셸)
 
 ```bash
 pveam update && pveam download local debian-12-standard_12.7-1_amd64.tar.zst   # 템플릿 이름은 pveam available 로 확인
@@ -34,7 +74,7 @@ pct start 120
 
 512MB 메모리, 4GB 디스크면 충분합니다.
 
-### 2. 소스 넣고 설치
+#### 2. 소스 넣고 설치
 
 GitHub 같은 Git 저장소에 올려 두었다면 (LXC 안에서):
 
@@ -56,7 +96,7 @@ pct exec 120 -- bash -c "cd /root && tar xzf mission-board.tgz && cd mission-boa
 `/opt/mission-board`에 복사 → `/etc/mission-board.env` 설정 → systemd 서비스 등록·시작 → 동작 확인.
 포트를 바꾸려면 `PORT=8080 ./install.sh`.
 
-### 3. 업데이트
+#### 3. 업데이트
 
 ```bash
 mission-board-update                          # Git으로 설치한 경우: 최신 코드 받기
@@ -66,7 +106,7 @@ mission-board-update --restore                # 문제가 생기면 가장 최�
 
 업데이트할 때마다 먼저 DB를 `/var/lib/mission-board/backups/`에 백업합니다(최근 14개 보관).
 
-### 4. 휴대폰에서 쓰기
+#### 4. 휴대폰에서 쓰기
 
 같은 와이파이에서는 `http://<LXC IP>:3000`으로 바로 열 수 있습니다.
 밖에서도 쓰려면 Nginx Proxy Manager, Caddy, Cloudflare Tunnel 같은 HTTPS 프록시를 앞에 두세요.
@@ -121,6 +161,7 @@ public/style.css     Butter 테마 디자인 토큰과 컴포넌트
 public/fonts/        Pretendard Variable (SIL OFL 1.1), 직접 호스팅
 install.sh           Proxmox LXC(Debian/Ubuntu) 설치
 update.sh            백업 + 업데이트 + 되돌리기
+proxmox/mission-board-lxc.sh  Proxmox 호스트용 도우미 (LXC 생성·설치·업데이트·상태)
 demo/demo-api.js     체험판용 브라우저 안 가짜 API
 scripts/build-demo.sh 체험판 빌드
 ```
