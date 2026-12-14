@@ -3,6 +3,26 @@
 자녀가 매일 한 일(미션)을 적고, 부모가 점수를 주는 모바일 웹서비스입니다.
 점수를 모아 부모가 정한 목표를 채우면 약속한 상품을 받습니다.
 
+## 빠른 설치 (Proxmox 호스트 셸에서 한 줄)
+
+```bash
+curl -fsSL https://gitea.allmyd.com/yk/mission-board/raw/branch/main/proxmox/mission-board-lxc.sh -o /usr/local/sbin/mission-board-lxc && chmod +x /usr/local/sbin/mission-board-lxc && REPO_URL=https://gitea.allmyd.com/yk/mission-board.git mission-board-lxc
+```
+
+도우미 스크립트를 `mission-board-lxc` 명령으로 설치하고, 새 LXC를 만들어 Gitea 소스로 설치합니다.
+질문에 Enter만 누르면 기본값(다음 빈 ID, 최신 Debian, 1코어, 512MB, 4GB, DHCP, 포트 3000)으로 진행됩니다.
+질문 없이 만들려면 앞에 `YES=1 CTID=120 NET=192.168.0.50/24 GW=192.168.0.1` 처럼 원하는 값을 붙이세요.
+
+설치 후:
+
+```bash
+mission-board-lxc update 120      # 앱 업데이트 (DB 자동 백업)
+mission-board-lxc status 120      # 상태·주소·버전·백업 개수
+mission-board-lxc autologin 120   # 콘솔 자동 로그인 켜기
+```
+
+GitHub에 올린 변경은 Gitea 미러가 동기화된 뒤에 받아집니다. 바로 받으려면 Gitea 저장소 설정에서 "지금 동기화"를 누르세요.
+
 ## 실행
 
 Node.js 22.13 이상이 필요합니다. 설치할 패키지는 없습니다(내장 `node:sqlite` 사용).
