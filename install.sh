@@ -72,6 +72,10 @@ fi
 chown -R root:root "$APP_DIR"
 chmod +x "$APP_DIR/install.sh" "$APP_DIR/update.sh"
 ln -sf "$APP_DIR/update.sh" /usr/local/bin/mission-board-update
+# 컨테이너 콘솔에서 'update' 한 단어로 업데이트 (다른 update 명령이 있으면 건드리지 않음)
+if [ ! -e /usr/bin/update ] || [ "$(readlink /usr/bin/update)" = "$APP_DIR/update.sh" ]; then
+  ln -sf "$APP_DIR/update.sh" /usr/bin/update
+fi
 
 # 5) 설정 파일 (이미 있으면 그대로 둠)
 if [ ! -f "$ENV_FILE" ]; then
@@ -137,7 +141,7 @@ cat <<EOF
   데이터:      $DATA_DIR  (mission.db, secret.key, backups/)
   설정:        $ENV_FILE
   로그 보기:   journalctl -u $SERVICE -f
-  업데이트:    mission-board-update
+  업데이트:    update  (컨테이너 콘솔에서)
 
   휴대폰에서 쓸 때는 HTTPS 리버스 프록시(예: Caddy, Nginx Proxy Manager)를 앞에 두는 걸 권해요.
 EOF

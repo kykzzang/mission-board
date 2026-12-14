@@ -271,6 +271,8 @@ cmd_update() {
   if cexec "$ctid" test -d /opt/mission-board/.git; then
     say "Git에서 최신 버전 받기"
     run cexec "$ctid" mission-board-update
+    # 예전에 설치한 컨테이너에도 콘솔용 'update' 명령 만들기
+    run cexec "$ctid" bash -c '[ -e /usr/bin/update ] || ln -s /opt/mission-board/update.sh /usr/bin/update'
   elif [ -n "$LOCAL_SRC" ]; then
     say "로컬 소스로 업데이트: $LOCAL_SRC"
     push_local_src "$ctid" /root/mission-board-new

@@ -115,6 +115,11 @@ fi
 say "서비스 재시작"
 systemctl daemon-reload
 systemctl restart "$SERVICE"
+ln -sf "$APP_DIR/update.sh" /usr/local/bin/mission-board-update
+# 컨테이너 콘솔에서 'update' 한 단어로 업데이트 (다른 update 명령이 있으면 건드리지 않음)
+if [ ! -e /usr/bin/update ] || [ "$(readlink /usr/bin/update)" = "$APP_DIR/update.sh" ]; then
+  ln -sf "$APP_DIR/update.sh" /usr/bin/update
+fi
 if health; then
   ok "업데이트 완료 — http://$(hostname -I 2>/dev/null | awk '{print $1}'):${PORT}"
 else

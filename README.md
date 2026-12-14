@@ -14,7 +14,9 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/kykzzang/mission-board/m
 질문 없이 만들려면 앞에 `YES=1 CTID=120 NET=192.168.0.50/24 GW=192.168.0.1` 처럼 원하는 값을 붙이세요.
 다른 저장소(예: Gitea 미러)에서 받으려면 `REPO_URL=https://.../mission-board.git` 를 붙이세요.
 
-설치 후:
+업데이트: Proxmox 웹에서 컨테이너 → Console을 열고 `update` 를 치면 됩니다 (DB 자동 백업).
+
+호스트 셸에서는:
 
 ```bash
 mission-board-lxc update 120      # 앱 업데이트 (DB 자동 백업)
@@ -22,7 +24,6 @@ mission-board-lxc status 120      # 상태·주소·버전·백업 개수
 mission-board-lxc autologin 120   # 콘솔 자동 로그인 켜기
 ```
 
-GitHub에 올린 변경은 Gitea 미러가 동기화된 뒤에 받아집니다. 바로 받으려면 Gitea 저장소 설정에서 "지금 동기화"를 누르세요.
 
 ## 실행
 
