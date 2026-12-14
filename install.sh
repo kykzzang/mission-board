@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 매일 미션 점수판 설치 스크립트 — Proxmox LXC(Debian 12 / Ubuntu 22.04+) 안에서 root로 실행
+# 매일 미션 점수판 설치 스크립트 — Proxmox LXC(Debian 12·13 / Ubuntu 22.04+) 안에서 root로 실행
 #
 #   소스 폴더 안에서:      ./install.sh
 #   Git 저장소에서 받기:   REPO_URL=https://github.com/<you>/mission-board.git ./install.sh

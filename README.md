@@ -24,7 +24,7 @@ PORT=8080 npm start  # 포트 바꾸기
 
 ### 가장 쉬운 방법: 도우미 스크립트 (Proxmox 호스트 셸에서)
 
-`proxmox/mission-board-lxc.sh`가 Debian 12 템플릿 받기 → LXC 만들기 → 소스 넣기 → 설치까지 한 번에 합니다.
+`proxmox/mission-board-lxc.sh`가 최신 Debian 템플릿(지금은 13) 받기 → LXC 만들기 → 소스 넣기 → 설치까지 한 번에 합니다.
 질문(ID, 메모리, 디스크, IP, 포트, 소스 주소)에 Enter만 눌러도 기본값으로 진행됩니다.
 
 ```bash
@@ -58,6 +58,7 @@ bash mission-board-lxc.sh passwd 120   # 컨테이너 root 비밀번호 정하�
 | `STORAGE` / `TEMPLATE_STORAGE` | local-lvm / local | 디스크 저장소, 템플릿 저장소 |
 | `BRIDGE` / `NET` / `GW` / `VLAN` | vmbr0 / dhcp / - / - | 네트워크 (`NET`는 `dhcp` 또는 `192.168.0.50/24`) |
 | `PORT` / `TZ_NAME` | 3000 / Asia/Seoul | 서비스 포트, 시간대 |
+| `DEBIAN_VERSION` | 최신 | 템플릿 Debian 버전 고정 (예: `12`) |
 | `REPO_URL` / `BRANCH` | - / main | Git 소스 (비공개면 `https://계정:토큰@...`) |
 | `ROOT_PW` / `SSH_KEY` | - / - | SSH용 root 비밀번호, SSH 공개키 파일 (콘솔은 자동 로그인) |
 
@@ -70,8 +71,9 @@ SSH로 들어가려면 설치할 때 root 비밀번호를 넣거나(`ROOT_PW`), 
 #### 1. 컨테이너 만들기 (Proxmox 호스트 셸)
 
 ```bash
-pveam update && pveam download local debian-12-standard_12.7-1_amd64.tar.zst   # 템플릿 이름은 pveam available 로 확인
-pct create 120 local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst \
+pveam update && pveam available --section system | grep debian   # 받을 수 있는 템플릿 이름 확인
+pveam download local debian-13-standard_13.1-2_amd64.tar.zst      # 위에서 본 이름으로
+pct create 120 local:vztmpl/debian-13-standard_13.1-2_amd64.tar.zst \
   --hostname mission-board --memory 512 --cores 1 --rootfs local-lvm:4 \
   --net0 name=eth0,bridge=vmbr0,ip=dhcp --unprivileged 1 --features nesting=1 --onboot 1
 pct start 120

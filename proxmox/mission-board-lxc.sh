@@ -14,6 +14,7 @@
 #
 # 환경변수: CTID CT_HOSTNAME CORES RAM SWAP DISK STORAGE TEMPLATE_STORAGE BRIDGE NET GW VLAN
 #           PORT REPO_URL BRANCH TZ_NAME ROOT_PW(선택, SSH용) SSH_KEY(공개키 파일)
+#           DEBIAN_VERSION(비우면 최신, 예: 12)
 #           YES=1(질문 생략) DRY_RUN=1(실행하지 않고 명령만 출력)
 set -euo pipefail
 
@@ -168,12 +169,13 @@ cmd_create() {
   echo
   confirm "이대로 만들까요?" || die "취소했어요"
 
-  # 1) 템플릿 (Debian 12 최신)
-  say "Debian 12 템플릿 확인"
+  # 1) 템플릿: 이 Proxmox가 내려받을 수 있는 가장 최신 Debian (DEBIAN_VERSION=12 처럼 고정 가능)
+  say "Debian 템플릿 확인"
   pveam update >/dev/null 2>&1 || true
   local tmpl
-  tmpl="$(pveam available --section system 2>/dev/null | awk '{print $2}' | grep -E '^debian-12-standard_.*_amd64\.tar\.(zst|gz|xz)$' | sort -V | tail -n1)"
-  [ -n "$tmpl" ] || die "Debian 12 템플릿을 찾지 못했어요 (pveam available 확인)"
+  tmpl="$(pveam available --section system 2>/dev/null | awk '{print $2}' \
+    | grep -E "^debian-${DEBIAN_VERSION:-[0-9]+}-standard_.*_amd64\.tar\.(zst|gz|xz)$" | sort -V | tail -n1 || true)"
+  [ -n "$tmpl" ] || die "Debian ${DEBIAN_VERSION:-} 템플릿을 찾지 못했어요 (pveam available --section system 확인)"
   if pveam list "$TEMPLATE_STORAGE" 2>/dev/null | grep -q "$tmpl"; then ok "템플릿 있음: $tmpl"
   else say "템플릿 내려받기: $tmpl"; run pveam download "$TEMPLATE_STORAGE" "$tmpl"; fi
 
