@@ -6,12 +6,13 @@
 ## 빠른 설치 (Proxmox 호스트 셸에서 한 줄)
 
 ```bash
-curl -fsSL https://gitea.allmyd.com/yk/mission-board/raw/branch/main/proxmox/mission-board-lxc.sh -o /usr/local/sbin/mission-board-lxc && chmod +x /usr/local/sbin/mission-board-lxc && REPO_URL=https://gitea.allmyd.com/yk/mission-board.git mission-board-lxc
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/kykzzang/mission-board/main/proxmox/mission-board-lxc.sh)"
 ```
 
-도우미 스크립트를 `mission-board-lxc` 명령으로 설치하고, 새 LXC를 만들어 Gitea 소스로 설치합니다.
+새 LXC를 만들고 GitHub 소스로 설치합니다. 호스트에는 `mission-board-lxc` 명령도 함께 설치됩니다.
 질문에 Enter만 누르면 기본값(다음 빈 ID, 최신 Debian, 1코어, 512MB, 4GB, DHCP, 포트 3000)으로 진행됩니다.
 질문 없이 만들려면 앞에 `YES=1 CTID=120 NET=192.168.0.50/24 GW=192.168.0.1` 처럼 원하는 값을 붙이세요.
+다른 저장소(예: Gitea 미러)에서 받으려면 `REPO_URL=https://.../mission-board.git` 를 붙이세요.
 
 설치 후:
 

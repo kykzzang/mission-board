@@ -19,7 +19,16 @@
 set -euo pipefail
 
 APP=mission-board
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /nonexistent)"
+GH_REPO="${GH_REPO:-kykzzang/mission-board}"
+SELF_URL="${SELF_URL:-https://raw.githubusercontent.com/$GH_REPO/main/proxmox/mission-board-lxc.sh}"
+SELF_BIN=/usr/local/sbin/mission-board-lxc
+# bash -c "$(curl ...)" 로 실행하면 스크립트 파일이 없다 → 소스 폴더도 없음
+if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; ME="bash ${BASH_SOURCE[0]}"
+  [ "$(readlink -f "${BASH_SOURCE[0]}")" = "$SELF_BIN" ] && ME=mission-board-lxc
+else
+  SCRIPT_DIR=/nonexistent; ME=mission-board-lxc
+fi
 # 이 스크립트가 소스 폴더 안(proxmox/)에 있으면 그 소스를 그대로 LXC에 넣을 수 있다
 LOCAL_SRC=""
 for d in "$SCRIPT_DIR/.." "$SCRIPT_DIR"; do
@@ -30,6 +39,7 @@ c_y=$'\033[1;33m'; c_g=$'\033[1;32m'; c_r=$'\033[1;31m'; c_b=$'\033[1m'; c_0=$'\
 say()  { printf '%s==>%s %s\n' "$c_y" "$c_0" "$*"; }
 ok()   { printf '%s✔%s %s\n' "$c_g" "$c_0" "$*"; }
 die()  { printf '%s✖ %s%s\n' "$c_r" "$*" "$c_0" >&2; exit 1; }
+warn() { printf '%s!%s %s\n' "$c_y" "$c_0" "$*"; }
 # 바꾸는 명령은 run으로 실행: DRY_RUN=1이면 출력만 한다
 run()  {
   if [ -z "${DRY_RUN:-}" ]; then "$@"; return; fi
@@ -93,7 +103,20 @@ ct_exists() { pct status "$1" >/dev/null 2>&1; }
 cexec() { local id="$1"; shift; pct exec "$id" -- env LANG=C.UTF-8 LC_ALL=C.UTF-8 LANGUAGE= "$@"; }
 ct_ip() { cexec "$1" hostname -I 2>/dev/null | awk '{print $1}'; }
 
-usage() { sed -n '2,15p' "${BASH_SOURCE[0]:-$0}" | sed 's/^# \{0,1\}//'; }
+usage() {
+  if [ -f "${BASH_SOURCE[0]:-}" ]; then sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  else echo "사용법: mission-board-lxc [create|update|status|passwd|autologin|help] [CTID]"; fi
+}
+# 호스트에 mission-board-lxc 명령을 설치/갱신 (bash -c "$(curl ...)" 로 실행했을 때)
+install_self() {
+  [ "$SCRIPT_DIR" = /nonexistent ] || return 0
+  if [ -n "${DRY_RUN:-}" ]; then echo "  [dry-run] $SELF_URL → $SELF_BIN"; return 0; fi
+  local t; t="$(mktemp)"
+  if curl -fsSL "$SELF_URL" -o "$t" && head -1 "$t" | grep -q '^#!'; then
+    install -m 755 "$t" "$SELF_BIN" && ok "호스트에 'mission-board-lxc' 명령을 설치했어요"
+  else warn "mission-board-lxc 명령 설치는 건너뛰었어요 ($SELF_URL)"; fi
+  rm -f "$t"
+}
 
 # 로컬 소스를 압축해서 LXC 안 경로에 풀어 넣는다
 push_local_src() {
@@ -109,6 +132,7 @@ push_local_src() {
 # ---------------------------------------------------------------- 새로 설치
 cmd_create() {
   need_host
+  install_self
   echo
   echo "${c_b}매일 미션 점수판 — 새 LXC 만들기${c_0}"
   echo "  Enter를 누르면 [ ] 안의 기본값을 써요."
@@ -145,14 +169,14 @@ cmd_create() {
     echo "  소스 가져올 곳: 비워 두면 이 폴더($LOCAL_SRC)를 그대로 넣어요."
     ask REPO_URL "Git 저장소 주소 (Gitea 미러 등, 선택)" ""
   else
-    ask REPO_URL "Git 저장소 주소 (예: https://gitea.example/me/mission-board.git)" ""
+    ask REPO_URL "Git 저장소 주소" "https://github.com/$GH_REPO.git"
   fi
   ask BRANCH "브랜치" "main"
   [ -n "$REPO_URL" ] || [ -n "$LOCAL_SRC" ] || die "소스가 없어요. REPO_URL을 지정하거나 소스 폴더의 proxmox/ 에서 실행해 주세요"
 
   [[ "$CTID" =~ ^[0-9]+$ ]] || die "컨테이너 ID는 숫자예요"
   [[ "$PORT" =~ ^[0-9]+$ ]] || die "포트는 숫자예요"
-  ct_exists "$CTID" && die "컨테이너 $CTID 이(가) 이미 있어요. 업데이트는: $0 update $CTID"
+  ct_exists "$CTID" && die "컨테이너 $CTID 이(가) 이미 있어요. 업데이트는: $ME update $CTID"
   if [ "$NET" != dhcp ]; then [[ "$NET" == */* ]] || die "IP는 192.168.0.50/24 처럼 /숫자까지 적어 주세요"; fi
 
   local net0="name=eth0,bridge=$BRIDGE,ip=$NET"
@@ -225,10 +249,10 @@ cmd_create() {
   cat <<EOF
 
   접속 주소:  ${c_b}http://${ip:-<IP>}:${PORT}${c_0}
-  업데이트:   bash $0 update $CTID
-  상태 보기:  bash $0 status $CTID
+  업데이트:   $ME update $CTID
+  상태 보기:  $ME status $CTID
   콘솔:       Proxmox 웹 → $CTID → Console (비밀번호 없이 바로 root)
-  SSH용 root 비밀번호가 필요하면: bash $0 passwd $CTID
+  SSH용 root 비밀번호가 필요하면: $ME passwd $CTID
 
   휴대폰에서 처음 열고 "가족 만들기"를 누르면 시작돼요.
   밖에서도 쓰려면 HTTPS 리버스 프록시(Nginx Proxy Manager, Caddy, Cloudflare Tunnel 등)를 앞에 두세요.
@@ -239,7 +263,7 @@ EOF
 cmd_update() {
   need_host
   local ctid="${1:-${CTID:-}}"
-  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 update <CTID>"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $ME update <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
   cexec "$ctid" test -f /etc/mission-board.env || die "컨테이너 $ctid 에 미션 점수판이 설치돼 있지 않아요"
@@ -261,7 +285,7 @@ cmd_update() {
 cmd_autologin() {
   need_host
   local ctid="${1:-${CTID:-}}"
-  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 autologin <CTID>"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $ME autologin <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
   enable_autologin "$ctid"
@@ -272,7 +296,7 @@ cmd_autologin() {
 cmd_passwd() {
   need_host
   local ctid="${1:-${CTID:-}}"
-  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 passwd <CTID>"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $ME passwd <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
   ask_pw ROOT_PW
@@ -287,7 +311,7 @@ cmd_passwd() {
 cmd_status() {
   need_host
   local ctid="${1:-${CTID:-}}"
-  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 status <CTID>"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $ME status <CTID>"
   ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
   pct status "$ctid"
   cexec "$ctid" bash -c '
