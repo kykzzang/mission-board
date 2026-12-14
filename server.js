@@ -22,6 +22,8 @@ const db = new DatabaseSync(path.join(DATA_DIR, 'mission.db'));
 db.exec(`
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
+-- 지운 데이터 자리를 0으로 덮어써서 파일에 흔적이 남지 않게
+PRAGMA secure_delete = ON;
 CREATE TABLE IF NOT EXISTS families (
   id INTEGER PRIMARY KEY, code TEXT UNIQUE NOT NULL, parent_pin TEXT NOT NULL,
   created_at TEXT DEFAULT (datetime('now')));
@@ -275,6 +277,8 @@ on('PUT', '/api/family/nickname', ({ auth, body }) => {
 on('DELETE', '/api/family', ({ auth }) => {
   parentOnly(auth);
   db.prepare('DELETE FROM families WHERE id=?').run(auth.fid);
+  // 작업 파일(-wal)에 남은 옛 내용까지 바로 DB에 반영하고 비운다
+  try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch {}
   return { ok: true };
 });
 
