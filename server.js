@@ -454,7 +454,10 @@ http.createServer(async (req, res) => {
     let p = path.normalize(path.join(PUB, decodeURIComponent(url.pathname)));
     if (!p.startsWith(PUB)) { res.writeHead(403); return res.end(); }
     if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = path.join(PUB, 'index.html');
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(p)] || 'application/octet-stream',
+    const ext = path.extname(p);
+    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream',
+      // 앱 파일은 매번 새 버전 확인(업데이트 후 옛 화면이 남지 않게), 글꼴은 오래 캐시
+      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache',
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
     return fs.createReadStream(p).pipe(res);
   }

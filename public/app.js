@@ -30,7 +30,7 @@ async function api(method, url, body) {
   if (!res) throw new Error('인터넷 연결을 확인해 주세요');
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && S.token && !url.startsWith('/api/login')) { logout(); throw new Error('다시 로그인해 주세요'); }
-  if (!res.ok) throw new Error(data.error || '문제가 생겼어요');
+  if (!res.ok) throw Object.assign(new Error(data.error || '문제가 생겼어요'), { status: res.status });
   return data;
 }
 
@@ -128,7 +128,15 @@ function showWelcome() {
       <button class="btn ${last ? 'ghost' : 'line'}" id="create">처음이에요 · 가족 만들기</button>
       <p class="muted small" style="text-align:center">이름·전화번호·이메일을 받지 않아요. 별명과 숫자 PIN만 써요.</p>
     </div></div>`;
-  if (last) $('#again').onclick = (e) => busy(e.currentTarget, () => openFamily(last));
+  if (last) {
+    $('#again').onclick = (e) => busy(e.currentTarget, () => openFamily(last));
+    // 서버를 새로 설치했거나 가족을 지웠으면 기억해 둔 가족 버튼을 없앤다
+    api('GET', '/api/family/' + encodeURIComponent(last)).then((fam) => {
+      if (fam.nickname !== (store.get('mb.name') || null)) { store.set('mb.name', fam.nickname || null); if ($('#again')) $('#again').textContent = `${fam.nickname || fam.code} 가족으로 들어가기`; }
+    }, (e) => {
+      if (e.status === 404 && store.get('mb.code') === last) { store.set('mb.code', null); store.set('mb.name', null); if ($('#again')) showWelcome(); }
+    });
+  }
   $('#enter').onclick = showEnterCode;
   $('#create').onclick = showCreate;
 }
