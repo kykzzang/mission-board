@@ -5,13 +5,16 @@
 #   새로 설치:   bash mission-board-lxc.sh
 #   업데이트:    bash mission-board-lxc.sh update <CTID>
 #   상태 보기:   bash mission-board-lxc.sh status <CTID>
+#   콘솔 자동 로그인 켜기: bash mission-board-lxc.sh autologin <CTID>
+#   root 비밀번호(SSH용): bash mission-board-lxc.sh passwd <CTID>
 #   도움말:      bash mission-board-lxc.sh help
 #
 # 질문 없이 설치 (원하는 값만 환경변수로):
 #   YES=1 CTID=120 REPO_URL=https://gitea.example/me/mission-board.git bash mission-board-lxc.sh
 #
 # 환경변수: CTID CT_HOSTNAME CORES RAM SWAP DISK STORAGE TEMPLATE_STORAGE BRIDGE NET GW VLAN
-#           PORT REPO_URL BRANCH TZ_NAME YES=1(질문 생략) DRY_RUN=1(실행하지 않고 명령만 출력)
+#           PORT REPO_URL BRANCH TZ_NAME ROOT_PW(선택, SSH용) SSH_KEY(공개키 파일)
+#           YES=1(질문 생략) DRY_RUN=1(실행하지 않고 명령만 출력)
 set -euo pipefail
 
 APP=mission-board
@@ -39,6 +42,39 @@ ask() {
   if [ -n "${YES:-}" ] || [ ! -t 0 ]; then printf -v "$var" '%s' "$def"; return; fi
   read -r -p "  $q [${def:-없음}]: " ans || true
   printf -v "$var" '%s' "${ans:-$def}"
+}
+# 비밀번호 질문 (화면에 안 보이게, 두 번 확인). 비우면 정하지 않음
+ask_pw() {
+  local var="$1" a b
+  if [ -n "${!var:-}" ] || [ -n "${YES:-}" ] || [ ! -t 0 ]; then return; fi
+  while :; do
+    read -r -s -p "  ${2:-컨테이너 root 비밀번호}: " a; echo
+    [ -z "$a" ] && return
+    [ "${#a}" -ge 6 ] || { echo "  6자 이상으로 정해 주세요."; continue; }
+    read -r -s -p "  한 번 더: " b; echo
+    [ "$a" = "$b" ] && { printf -v "$var" '%s' "$a"; return; }
+    echo "  두 번 입력한 값이 달라요."
+  done
+}
+gen_pw() { local p; p="$(tr -dc 'A-HJ-NP-Za-km-z2-9' </dev/urandom 2>/dev/null | head -c 14 || true)"; echo "${p:-$(date +%s%N | sha256sum | head -c 14)}"; }
+# Proxmox 웹 콘솔에서 비밀번호 없이 바로 root로 들어가게 (콘솔 getty 자동 로그인)
+enable_autologin() {
+  if [ -n "${DRY_RUN:-}" ]; then echo "  [dry-run] 콘솔 자동 로그인 설정 (container-getty@1, console-getty)"; return; fi
+  pct exec "$1" -- bash -s <<'SH'
+set -e
+for unit in container-getty@1 console-getty; do
+  dir="/etc/systemd/system/$unit.service.d"; mkdir -p "$dir"
+  if [ "$unit" = console-getty ]; then tty=console; else tty='tty%I'; fi
+  printf '[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin root --noclear --keep-baud %s 115200,38400,9600 $TERM\n' "$tty" > "$dir/autologin.conf"
+done
+systemctl daemon-reload
+systemctl restart container-getty@1.service console-getty.service 2>/dev/null || true
+SH
+}
+# 컨테이너 root 비밀번호 설정 (명령줄에 비밀번호가 드러나지 않게 표준입력으로)
+set_root_pw() {
+  if [ -n "${DRY_RUN:-}" ]; then echo "  [dry-run] root 비밀번호 설정 (chpasswd)"; return; fi
+  printf 'root:%s\n' "$2" | pct exec "$1" -- chpasswd
 }
 confirm() {
   [ -n "${YES:-}" ] && return 0
@@ -100,6 +136,9 @@ cmd_create() {
   ask VLAN "VLAN 태그 (없으면 비움)" ""
   ask PORT "서비스 포트" "3000"
   ask TZ_NAME "시간대" "Asia/Seoul"
+  ask_pw ROOT_PW "root 비밀번호 (SSH용, 콘솔은 자동 로그인이라 Enter로 건너뛰어도 돼요)"
+  ask SSH_KEY "SSH 공개키 파일 (선택, 예: /root/.ssh/id_ed25519.pub)" ""
+  if [ -n "${SSH_KEY:-}" ]; then [ -f "$SSH_KEY" ] || die "SSH 공개키 파일이 없어요: $SSH_KEY"; fi
 
   if [ -n "$LOCAL_SRC" ] && [ -z "${REPO_URL:-}" ]; then
     echo "  소스 가져올 곳: 비워 두면 이 폴더($LOCAL_SRC)를 그대로 넣어요."
@@ -123,7 +162,9 @@ cmd_create() {
   echo
   echo "${c_b}설정 확인${c_0}"
   printf '  %-10s %s\n' "ID" "$CTID" "이름" "$CT_HOSTNAME" "CPU/메모리" "${CORES}코어 / ${RAM}MB (스왑 ${SWAP}MB)" \
-    "디스크" "$STORAGE ${DISK}GB" "네트워크" "$net0" "포트" "$PORT" "시간대" "$TZ_NAME" "소스" "$src_desc"
+    "디스크" "$STORAGE ${DISK}GB" "네트워크" "$net0" "포트" "$PORT" "시간대" "$TZ_NAME" "소스" "$src_desc" \
+    "콘솔" "자동 로그인 (비밀번호 없이)" "root 암호" "$([ -n "${ROOT_PW:-}" ] && echo '입력한 비밀번호' || echo '없음')" \
+    "SSH 키" "${SSH_KEY:-없음}"
   echo
   confirm "이대로 만들까요?" || die "취소했어요"
 
@@ -142,8 +183,12 @@ cmd_create() {
     --hostname "$CT_HOSTNAME" --cores "$CORES" --memory "$RAM" --swap "$SWAP" \
     --rootfs "$STORAGE:$DISK" --net0 "$net0" \
     --unprivileged 1 --features nesting=1 --onboot 1 --tags "$APP" \
-    --description "매일 미션 점수판 (포트 $PORT)"
+    --description "매일 미션 점수판 (포트 $PORT)" \
+    ${SSH_KEY:+--ssh-public-keys "$SSH_KEY"}
   run pct start "$CTID"
+  sleep 2
+  enable_autologin "$CTID"
+  if [ -n "${ROOT_PW:-}" ]; then set_root_pw "$CTID" "$ROOT_PW"; fi
 
   # 3) 네트워크 기다리기
   say "네트워크 기다리는 중"
@@ -180,7 +225,8 @@ cmd_create() {
   접속 주소:  ${c_b}http://${ip:-<IP>}:${PORT}${c_0}
   업데이트:   bash $0 update $CTID
   상태 보기:  bash $0 status $CTID
-  콘솔:       pct enter $CTID
+  콘솔:       Proxmox 웹 → $CTID → Console (비밀번호 없이 바로 root)
+  SSH용 root 비밀번호가 필요하면: bash $0 passwd $CTID
 
   휴대폰에서 처음 열고 "가족 만들기"를 누르면 시작돼요.
   밖에서도 쓰려면 HTTPS 리버스 프록시(Nginx Proxy Manager, Caddy, Cloudflare Tunnel 등)를 앞에 두세요.
@@ -209,6 +255,32 @@ cmd_update() {
   ok "업데이트 끝 — http://$(ct_ip "$ctid"):$(cexec "$ctid" bash -c '. /etc/mission-board.env; echo $PORT')"
 }
 
+# ---------------------------------------------------------------- 콘솔 자동 로그인 (이미 만든 컨테이너용)
+cmd_autologin() {
+  need_host
+  local ctid="${1:-${CTID:-}}"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 autologin <CTID>"
+  ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
+  [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
+  enable_autologin "$ctid"
+  ok "컨테이너 $ctid 콘솔 자동 로그인을 켰어요. Proxmox 웹 → $ctid → Console 을 다시 열어 보세요."
+}
+
+# ---------------------------------------------------------------- root 비밀번호
+cmd_passwd() {
+  need_host
+  local ctid="${1:-${CTID:-}}"
+  [ -n "$ctid" ] || die "컨테이너 ID를 적어 주세요: $0 passwd <CTID>"
+  ct_exists "$ctid" || die "컨테이너 $ctid 이(가) 없어요"
+  [ "$(pct status "$ctid" | awk '{print $2}')" = running ] || { say "컨테이너 시작"; run pct start "$ctid"; sleep 3; }
+  ask_pw ROOT_PW
+  local gen=""; if [ -z "${ROOT_PW:-}" ]; then ROOT_PW="$(gen_pw)"; gen=1; fi
+  set_root_pw "$ctid" "$ROOT_PW"
+  ok "컨테이너 $ctid root 비밀번호를 바꿨어요"
+  [ -n "$gen" ] && echo "  새 비밀번호: ${c_b}${ROOT_PW}${c_0}  (지금 적어 두세요)"
+  echo "  Proxmox 웹 → $ctid → Console 에서 root 로 로그인하면 돼요."
+}
+
 # ---------------------------------------------------------------- 상태
 cmd_status() {
   need_host
@@ -229,6 +301,8 @@ case "${1:-create}" in
   create|install) shift || true; cmd_create "$@";;
   update|upgrade) shift; cmd_update "$@";;
   status) shift; cmd_status "$@";;
+  passwd|password) shift; cmd_passwd "$@";;
+  autologin) shift; cmd_autologin "$@";;
   help|-h|--help) usage;;
   *) usage; exit 1;;
 esac

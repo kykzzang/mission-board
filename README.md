@@ -46,6 +46,8 @@ DRY_RUN=1 bash mission-board-lxc.sh
 ```bash
 bash mission-board-lxc.sh update 120   # 업데이트 (Git 설치면 git, 아니면 이 폴더의 소스로)
 bash mission-board-lxc.sh status 120   # 서비스 상태, 주소, 버전, DB·백업 크기
+bash mission-board-lxc.sh autologin 120  # 이미 만든 컨테이너에 콘솔 자동 로그인 켜기
+bash mission-board-lxc.sh passwd 120   # 컨테이너 root 비밀번호 정하기 (SSH용)
 ```
 
 | 환경변수 | 기본값 | 설명 |
@@ -57,8 +59,11 @@ bash mission-board-lxc.sh status 120   # 서비스 상태, 주소, 버전, DB·�
 | `BRIDGE` / `NET` / `GW` / `VLAN` | vmbr0 / dhcp / - / - | 네트워크 (`NET`는 `dhcp` 또는 `192.168.0.50/24`) |
 | `PORT` / `TZ_NAME` | 3000 / Asia/Seoul | 서비스 포트, 시간대 |
 | `REPO_URL` / `BRANCH` | - / main | Git 소스 (비공개면 `https://계정:토큰@...`) |
+| `ROOT_PW` / `SSH_KEY` | - / - | SSH용 root 비밀번호, SSH 공개키 파일 (콘솔은 자동 로그인) |
 
 컨테이너는 비특권(unprivileged), `nesting=1`, 부팅 시 자동 시작으로 만들어집니다.
+Proxmox 웹 → 컨테이너 → Console을 누르면 비밀번호 없이 바로 root로 들어가도록 콘솔 자동 로그인을 켜 둡니다.
+SSH로 들어가려면 설치할 때 root 비밀번호를 넣거나(`ROOT_PW`), `SSH_KEY=공개키파일`로 키를 넣으세요.
 
 ### 직접 하는 방법
 
